@@ -1,0 +1,211 @@
+#include <WiFi.h>
+#include <PubSubClient.h>
+#include <ESP32Servo.h>
+#include "DHTesp.h"
+
+// ----- DHT -----
+const int DHT_PIN = 15;
+DHTesp dht;
+
+// ----- Servo -----
+Servo myServo;
+const int SERVO_PIN = 4;
+bool servoManualMode = false;
+bool servoState = false;
+const float TEMP_THRESHOLD_HIGH = 30.0; // Suhu tinggi -> buka servo
+const float TEMP_THRESHOLD_LOW = 25.0;  // Suhu rendah -> tutup servo
+
+// ----- LED & LDR -----
+const int LED_PIN = 2;
+const int LDR_PIN = 34;
+bool ledManualMode = false;
+bool ledState = false;
+const int LDR_THRESHOLD = 2000;
+
+// ----- WiFi -----
+const char* ssid = "Wokwi-GUEST";
+const char* password = "";
+
+// ----- MQTT -----
+const char* mqttServer = "broker.hivemq.com";
+const int mqttPort = 1883;
+const char* topicSensor = "esp32/sensor";
+const char* topicServo = "esp32/servo";
+const char* topicLED = "esp32/led";
+
+WiFiClient espClient;
+PubSubClient client(espClient);
+
+void callback(char* topic, byte* payload, unsigned int length) {
+  String cmd = "";
+  for (unsigned int i = 0; i < length; i++) {
+    cmd += (char)payload[i];
+  }
+  cmd.trim();
+  
+  Serial.print("Message received on topic: ");
+  Serial.println(topic);
+  Serial.print("Command: ");
+  Serial.println(cmd);
+
+  // Kontrol Servo
+  if (String(topic) == topicServo) {
+    if (cmd == "ON") {
+      servoManualMode = true;
+      myServo.write(90);
+      servoState = true;
+      Serial.println("Servo -> Manual ON (90°)");
+    } else if (cmd == "OFF") {
+      servoManualMode = true;
+      myServo.write(0);
+      servoState = false;
+      Serial.println("Servo -> Manual OFF (0°)");
+    } else if (cmd == "AUTO") {
+      servoManualMode = false;
+      Serial.println("Servo -> Mode Otomatis (Temperature-based)");
+    }
+  }
+  
+  // Kontrol LED
+  if (String(topic) == topicLED) {
+    if (cmd == "ON") {
+      ledManualMode = true;
+      ledState = true;
+      digitalWrite(LED_PIN, HIGH);
+      Serial.println("LED -> Manual ON");
+    } else if (cmd == "OFF") {
+      ledManualMode = true;
+      ledState = false;
+      digitalWrite(LED_PIN, LOW);
+      Serial.println("LED -> Manual OFF");
+    } else if (cmd == "AUTO") {
+      ledManualMode = false;
+      Serial.println("LED -> Mode Otomatis (LDR-based)");
+    }
+  }
+}
+
+void reconnectMQTT() {
+  while (!client.connected()) {
+    Serial.print("Attempting MQTT connection...");
+    String clientId = "ESP32Client-";
+    clientId += String(random(0xffff), HEX);
+    
+    if (client.connect(clientId.c_str())) {
+      Serial.println("connected");
+      client.subscribe(topicServo);
+      client.subscribe(topicLED);
+      Serial.println("Subscribed to: " + String(topicServo));
+      Serial.println("Subscribed to: " + String(topicLED));
+    } else {
+      Serial.print("failed, rc=");
+      Serial.print(client.state());
+      Serial.println(" try again in 5 seconds");
+      delay(5000);
+    }
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  
+  // Setup DHT
+  dht.setup(DHT_PIN, DHTesp::DHT22);
+  
+  // Setup Servo
+  myServo.attach(SERVO_PIN);
+  myServo.write(0);
+  Serial.println("Servo initialized at 0°");
+  
+  // Setup LED dan LDR
+  pinMode(LED_PIN, OUTPUT);
+  pinMode(LDR_PIN, INPUT);
+  digitalWrite(LED_PIN, LOW);
+  Serial.println("LED initialized");
+  
+  // WiFi
+  WiFi.begin(ssid, password);
+  Serial.print("Connecting to WiFi");
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+  Serial.println("\nWiFi Connected");
+  Serial.print("IP Address: ");
+  Serial.println(WiFi.localIP());
+  
+  // MQTT
+  client.setServer(mqttServer, mqttPort);
+  client.setCallback(callback);
+  reconnectMQTT();
+}
+
+void loop() {
+  if (!client.connected()) {
+    reconnectMQTT();
+  }
+  client.loop();
+  
+  // Baca sensor DHT
+  TempAndHumidity data = dht.getTempAndHumidity();
+  float suhu = data.temperature;
+  float lembab = data.humidity;
+  
+  // Baca sensor LDR
+  int ldrValue = analogRead(LDR_PIN);
+
+  // Mode otomatis LED: menyala saat gelap
+  if (!ledManualMode) {
+    if (ldrValue < LDR_THRESHOLD) {
+      if (!ledState) {
+        digitalWrite(LED_PIN, HIGH);
+        ledState = true;
+        Serial.println("LED Auto ON (Gelap terdeteksi)");
+      }
+    } else {
+      if (ledState) {
+        digitalWrite(LED_PIN, LOW);
+        ledState = false;
+        Serial.println("LED Auto OFF (Terang terdeteksi)");
+      }
+    }
+  }
+  
+  // Mode otomatis SERVO: berdasarkan suhu
+  if (!servoManualMode) {
+    if (suhu > TEMP_THRESHOLD_HIGH) {
+      if (!servoState) {
+        myServo.write(90);
+        servoState = true;
+        Serial.print("Servo Auto OPEN (Suhu tinggi: ");
+        Serial.print(suhu);
+        Serial.println("°C)");
+      }
+    } else if (suhu < TEMP_THRESHOLD_LOW) {
+      if (servoState) {
+        myServo.write(0);
+        servoState = false;
+        Serial.print("Servo Auto CLOSE (Suhu rendah: ");
+        Serial.print(suhu);
+        Serial.println("°C)");
+      }
+    }
+  }
+
+  // Publish data sensor
+  String payload = String("{\"temperature\":") + suhu +
+                   ",\"humidity\":" + lembab +
+                   ",\"ldr\":" + ldrValue +
+                   ",\"led\":\"" + (ledState ? "ON" : "OFF") + "\"" +
+                   ",\"ledMode\":\"" + (ledManualMode ? "MANUAL" : "AUTO") + "\"" +
+                   ",\"servo\":\"" + (servoState ? "ON" : "OFF") + "\"" +
+                   ",\"servoMode\":\"" + (servoManualMode ? "MANUAL" : "AUTO") + "\"}";
+  
+  if (client.publish(topicSensor, payload.c_str())) {
+    Serial.println("Published: " + payload);
+  } else {
+    Serial.println("Publish failed!");
+  }
+  
+  delay(2000);
+}
