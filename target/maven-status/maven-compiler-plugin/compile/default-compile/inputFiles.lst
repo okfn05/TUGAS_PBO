@@ -1,0 +1,12 @@
+F:\SEMESTER 5\PBO\esp32-monitoring-system\src\main\java\com\esp32monitor\database\DatabaseConnection.java
+F:\SEMESTER 5\PBO\esp32-monitoring-system\src\main\java\com\esp32monitor\model\ServoDevice.java
+F:\SEMESTER 5\PBO\esp32-monitoring-system\src\main\java\com\esp32monitor\mqtt\MQTTSubscriber.java
+F:\SEMESTER 5\PBO\esp32-monitoring-system\src\main\java\com\esp32monitor\dao\SensorDataDAO.java
+F:\SEMESTER 5\PBO\esp32-monitoring-system\src\main\java\com\esp32monitor\mqtt\MQTTPublisher.java
+F:\SEMESTER 5\PBO\esp32-monitoring-system\src\main\java\com\esp32monitor\controller\DeviceManager.java
+F:\SEMESTER 5\PBO\esp32-monitoring-system\src\main\java\com\esp32monitor\MainApplication.java
+F:\SEMESTER 5\PBO\esp32-monitoring-system\src\main\java\com\esp32monitor\model\Device.java
+F:\SEMESTER 5\PBO\esp32-monitoring-system\src\main\java\com\esp32monitor\model\LEDDevice.java
+F:\SEMESTER 5\PBO\esp32-monitoring-system\src\main\java\com\esp32monitor\server\WebServer.java
+F:\SEMESTER 5\PBO\esp32-monitoring-system\src\main\java\com\esp32monitor\model\SensorDevice.java
+F:\SEMESTER 5\PBO\esp32-monitoring-system\src\main\java\com\esp32monitor\model\SensorData.java
